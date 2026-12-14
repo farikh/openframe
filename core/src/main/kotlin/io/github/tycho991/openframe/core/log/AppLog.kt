@@ -259,9 +259,11 @@ class AppLog(
 class RotatingFileLog(
     private val dir: File,
     private val maxBytes: Long = 512 * 1024,
+    /** The file name; the older file is the name with `.1`. The app log is `openframe.log`, the slide log `slides.log`. */
+    name: String = "openframe.log",
 ) {
-    private val current = File(dir, "openframe.log")
-    private val previous = File(dir, "openframe.log.1")
+    private val current = File(dir, name)
+    private val previous = File(dir, "$name.1")
 
     @Synchronized
     fun append(entry: LogEntry) {

@@ -57,9 +57,10 @@ continues the appearance. `Rest(true)` ends it with the reason `display off`. Wh
 screen begins a new appearance. A video that starts over because it is the only photo is a new appearance.
 
 The reasons are a closed list: `timer` (a tick, also the end of a video), `step` (a gesture or a client, `manual`),
-`display off`, `removed` (the photo left the library), `failed` (not decodable, video failed or did not start, video
-watchdog) and `stopped` (the controller ends). An appearance cut short by a crash or a kill of the process has no
-entry. The next start shows that through the app log's entry about the previous run.
+`display off`, `removed` (the photo left the library, also when the library becomes empty) and `failed` (not
+decodable, video failed or did not start, video watchdog). The controller has no end of its own; it ends with the
+process. So an appearance cut short by a crash, a kill or an update of the app has no entry, and the next start shows
+that through the app log's entry about the previous run.
 
 The time on screen is measured with `Clock.monotonicMillis` and written in whole seconds, rounded. The entry's
 timestamp is the time it is written, so the start is the timestamp minus the seconds.
@@ -75,8 +76,9 @@ passed over, not rendered, pass 4, 3 of 120: Holiday/IMG_0007.jpg
 passed over, shown shortly before, pass 4, 4 of 120: Holiday/IMG_0011.jpg
 ```
 
-The path is the photo's path in its source, as in the index. With more than one source the source id comes before
-the path (`s1a2b3c4d/Holiday/IMG_0042.jpg`); with one source it is left out, as the log is meant to be read.
+The path is the photo's path in its source, as in the index. When the visible photos come from more than one source,
+the source id comes before the path (`s1a2b3c4d/Holiday/IMG_0042.jpg`); with one source it is left out, as the log is
+meant to be read. The controller decides this from the visible photos when it writes the entry.
 
 ### 4. Passes are counted by `Playlist`
 

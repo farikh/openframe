@@ -139,9 +139,40 @@ class SlideshowController(
     private val scope: CoroutineScope,
     private val log: AppLog,
     random: Random = Random.Default,
-    /** Measures the playing time of a video for its watchdog. */
+    /** Measures the playing time of a video for its watchdog, and the time a photo is on screen for the slide log. */
     private val clock: Clock = Clock.System,
+    /** The slide log (spec "Slide log"); without it the slideshow writes no slide entries. */
+    private val slideLog: AppLog? = null,
 ) {
+    /** Why a photo leaves the screen, as the slide log names it (design decision 2 of `slide-log`). */
+    private enum class Leave(
+        val text: String,
+    ) {
+        TIMER("timer"),
+        STEP("step"),
+        DISPLAY_OFF("display off"),
+        REMOVED("removed"),
+        FAILED("failed"),
+    }
+
+    /** A photo on screen since [sinceMs] (monotonic), at [position] of [size] in pass [pass]. */
+    private class Appearance(
+        val entry: PhotoEntry,
+        val sinceMs: Long,
+        val pass: Int,
+        val position: Int,
+        val size: Int,
+    )
+
+    /** A photo the search of [show] moved past, with where it was in the order (spec "Passed-over photos in the slide log"). */
+    private class PassedOver(
+        val entry: PhotoEntry,
+        val reason: String,
+        val pass: Int,
+        val position: Int,
+        val size: Int,
+    )
+
     /** What the display reports about the video on screen. */
     private enum class VideoReport {
         STARTED,
@@ -245,6 +276,18 @@ class SlideshowController(
 
     /** Where the latest search of [show] began. */
     private var demandStart: Playlist.Mark? = null
+
+    /** For each candidate of the latest search of [show] rendered on demand, the photos the search moved past before it. */
+    private var demandPassed: Map<String, List<PassedOver>> = emptyMap()
+
+    /** The photo on screen for the slide log; `null` while none is shown or the display is off. */
+    private var appearance: Appearance? = null
+
+    /** Why the photo on screen leaves it at the next photo; set by the command that looks for the next one. */
+    private var leaving = Leave.TIMER
+
+    /** The highest pass the slide log has named. */
+    private var loggedPass = 0
 
     /** The renderings on demand of the latest search of [show]; a newer search, resting or a shown photo ends it. */
     private var demand: Job? = null
@@ -381,11 +424,13 @@ class SlideshowController(
             }
 
             is Command.Step -> {
+                leaving = if (command.manual) Leave.STEP else Leave.TIMER
                 if (!isResting) show(command.step)
             }
 
             is Command.Tick -> {
                 if (command.timer == timerGeneration && !_paused.value && !isResting) {
+                    leaving = Leave.TIMER
                     // A video goes on playing to its end (spec `video-playback`, "Length of a video item").
                     if (videoSeq >= 0 && !videoDone) intervalDone = true else show(+1)
                 }
@@ -412,6 +457,7 @@ class SlideshowController(
                 if (command.resting == isResting) return
                 _resting.value = command.resting
                 if (isResting) {
+                    endAppearance(Leave.DISPLAY_OFF)
                     timer?.cancel()
                     // No video plays while the display is off; it starts over on wake.
                     videoTimer?.cancel()
@@ -434,8 +480,9 @@ class SlideshowController(
                 // Back to where the search found the photo, also in its pass.
                 demandMarks[command.photo.id]?.let(playlist::reset)
                 if (playlist.current?.id == command.photo.id) {
+                    val passed = demandPassed[command.photo.id].orEmpty()
                     // A video whose original is gone meanwhile: the next tick goes on.
-                    if (!emit(command.photo, command.file, command.step)) armTimer()
+                    if (!emit(command.photo, command.file, command.step, passed)) armTimer()
                 } else {
                     // Gone from the order meanwhile: the search goes on from where it was.
                     show(command.step)
@@ -472,6 +519,7 @@ class SlideshowController(
                 val current = (_state.value as? SlideState.Showing)?.photo
                 if (current?.id == command.id && !isResting) {
                     log.e(TAG, "Photo not decodable, skipped: ${current.path}")
+                    leaving = Leave.FAILED
                     show(+1)
                 }
             }
@@ -506,6 +554,7 @@ class SlideshowController(
         if (isResting) return
         when {
             command.photos.isEmpty() -> {
+                endAppearance(Leave.REMOVED)
                 timer?.cancel()
                 endDemand()
                 _nextUp.value = null
@@ -518,6 +567,7 @@ class SlideshowController(
 
             // Deleted: move on immediately. The order already points to the next photo.
             removed && current != null && !exists(current.id) -> {
+                leaving = Leave.REMOVED
                 show(+1)
             }
 
@@ -551,10 +601,13 @@ class SlideshowController(
             }
 
             playlist.current?.id != current.id || !exists(current.id) -> {
+                leaving = Leave.REMOVED
                 show(+1)
             }
 
             else -> {
+                // The same photo again after the display was off: a new entry in the slide log.
+                beginAppearance(current, emptyList())
                 // The video on screen plays again from its start (spec `display-schedule` › Video in the evening).
                 if (current.isVideo) restartVideo()
                 // Nothing was rendered ahead while resting, and the library may have changed.
@@ -583,7 +636,10 @@ class SlideshowController(
         val start = playlist.mark()
         val candidates = ArrayList<PhotoEntry>()
         val marks = HashMap<String, Playlist.Mark>()
+        val passedBefore = HashMap<String, List<PassedOver>>()
         val seen = HashSet<String>()
+        // The photos this search moves past; written to the slide log once a later one is shown.
+        val passed = ArrayList<PassedOver>()
         var due = true
         for (i in 0 until playlist.size) {
             val entry =
@@ -601,7 +657,7 @@ class SlideshowController(
             val eligible = step == 0 || due || entry.id !in recent
             due = false
             val file = if (eligible) images.ready(entry) else null
-            if (file != null && emit(entry, file, step)) {
+            if (file != null && emit(entry, file, step, passed)) {
                 // The file may be of an older section, fill mode or orientation: the current one follows
                 refreshShown()
                 return
@@ -610,7 +666,15 @@ class SlideshowController(
             if (candidates.size < PREFETCH_AHEAD && entry.id !in seen) {
                 seen += entry.id
                 candidates += entry
-                if (candidates.size <= MAX_DEMAND_ATTEMPTS) marks[entry.id] = playlist.mark()
+                if (candidates.size <= MAX_DEMAND_ATTEMPTS) {
+                    marks[entry.id] = playlist.mark()
+                    passedBefore[entry.id] = passed.toList()
+                }
+            }
+            // Only forward: a step back that moves past a photo does not take it from the rest of the pass.
+            if (step >= 0 && file == null && passed.none { it.entry.id == entry.id }) {
+                val reason = if (eligible) "not rendered" else "shown shortly before"
+                passed += PassedOver(entry, reason, playlist.passNumber, playlist.position, playlist.size)
             }
         }
         // Back to where the search began, also in the pass: the candidates are rendered first.
@@ -619,7 +683,11 @@ class SlideshowController(
         if (candidates.isEmpty()) {
             // Only the photo on screen is left in the order. A video on it plays again.
             if (stays) {
-                if (showing?.isVideo == true) restartVideo()
+                if (showing?.isVideo == true) {
+                    // The only photo left starts over: a new entry in the slide log.
+                    beginAppearance(showing, emptyList())
+                    restartVideo()
+                }
                 armTimer()
             }
             return
@@ -629,6 +697,7 @@ class SlideshowController(
         if (!stays) _state.value = SlideState.Loading
         val generation = demandGeneration
         demandMarks = marks
+        demandPassed = passedBefore
         demandStart = start
         val tries = candidates.take(MAX_DEMAND_ATTEMPTS)
         demand =
@@ -656,6 +725,7 @@ class SlideshowController(
         demand?.cancel()
         demand = null
         demandMarks = emptyMap()
+        demandPassed = emptyMap()
         demandStart = null
         demandGeneration++
     }
@@ -668,6 +738,7 @@ class SlideshowController(
         entry: PhotoEntry,
         file: File,
         step: Int,
+        passed: List<PassedOver> = emptyList(),
     ): Boolean {
         val video =
             if (entry.isVideo) {
@@ -679,6 +750,7 @@ class SlideshowController(
                 null
             }
         endDemand()
+        beginAppearance(entry, passed)
         recent.remove(entry.id)
         recent.addLast(entry.id)
         while (recent.size > PREFETCH_AHEAD) recent.removeFirst()
@@ -688,6 +760,58 @@ class SlideshowController(
         armTimer()
         prefetchUpcoming()
         return true
+    }
+
+    /**
+     * [entry] comes on screen: ends the entry of the photo before it with the reason [leaving], writes the photos the
+     * search moved past ([passed]) and a new pass, and notes where [entry] is in the order (design decision 2 of
+     * `slide-log`). The playlist stands at [entry].
+     */
+    private fun beginAppearance(
+        entry: PhotoEntry,
+        passed: List<PassedOver>,
+    ) {
+        endAppearance(leaving)
+        leaving = Leave.TIMER
+        val slides = slideLog ?: return
+        for (p in passed) {
+            notePass(slides, p.pass, p.size)
+            slides.i(SLIDES_TAG, "passed over, ${p.reason}, pass ${p.pass}, ${p.position} of ${p.size}: ${slidePath(p.entry)}")
+        }
+        notePass(slides, playlist.passNumber, playlist.size)
+        appearance = Appearance(entry, clock.monotonicMillis(), playlist.passNumber, playlist.position, playlist.size)
+    }
+
+    /** The photo on screen leaves it for [reason]: one entry with its time on screen. */
+    private fun endAppearance(reason: Leave) {
+        val shown = appearance ?: return
+        appearance = null
+        val seconds = (clock.monotonicMillis() - shown.sinceMs + 500) / 1000
+        slideLog?.i(
+            SLIDES_TAG,
+            "shown $seconds s, ${reason.text}, pass ${shown.pass}, ${shown.position} of ${shown.size}: ${slidePath(shown.entry)}",
+        )
+    }
+
+    /**
+     * How [entry] is named in the slide log: its path in its source, with the source in front when the visible photos
+     * come from more than one (design decision 3 of `slide-log`).
+     */
+    private fun slidePath(entry: PhotoEntry): String {
+        val photos = visible.value
+        val first = photos.firstOrNull()?.source
+        return if (photos.any { it.source != first }) "${entry.source}/${entry.path}" else entry.path
+    }
+
+    /** Names pass [pass] in the slide log the first time a photo of it is written. */
+    private fun notePass(
+        slides: AppLog,
+        pass: Int,
+        size: Int,
+    ) {
+        if (pass <= loggedPass) return
+        loggedPass = pass
+        slides.i(SLIDES_TAG, "pass $pass begins: $size photos, ${playlist.currentOrder.name.lowercase()}")
     }
 
     /** The video on screen is shown again with a new slide, so that the display plays it from its start. */
@@ -730,12 +854,16 @@ class SlideshowController(
                 if (videoDone) return
                 videoDone = true
                 stopVideoTimer()
-                if (intervalDone && !_paused.value) show(+1)
+                if (intervalDone && !_paused.value) {
+                    leaving = Leave.TIMER
+                    show(+1)
+                }
             }
 
             VideoReport.FAILED -> {
                 // As a photo that cannot be decoded (spec `video-playback`, "Playback errors").
                 log.e(TAG, "Video not playable, skipped: ${shown.path}")
+                leaving = Leave.FAILED
                 show(+1)
             }
         }
@@ -746,12 +874,14 @@ class SlideshowController(
         val shown = (_state.value as? SlideState.Showing)?.photo ?: return
         if (!videoStarted) {
             log.e(TAG, "Video did not start within ${START_TIMEOUT_MS / 1000} s, skipped: ${shown.path}")
+            leaving = Leave.FAILED
             show(+1)
             return
         }
         // As a failed video (spec `video-playback`, "Playback errors"): the next item at once, also before the
         // interval is over.
         log.e(TAG, "End of the video not reported within its length and ${WATCHDOG_MARGIN_MS / 1000} s, skipped: ${shown.path}")
+        leaving = Leave.FAILED
         show(+1)
     }
 
@@ -872,6 +1002,7 @@ class SlideshowController(
 
     private companion object {
         const val TAG = "slideshow"
+        const val SLIDES_TAG = "slides"
         const val NEXT_AHEAD = 2
         const val PREFETCH_AHEAD = 10
 

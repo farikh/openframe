@@ -152,6 +152,7 @@ class SlideshowControllerTest {
             }
         val clock = TestClock()
         val log = AppLog(clock)
+        val slides = AppLog(clock)
         val controller =
             SlideshowController(
                 visible,
@@ -161,6 +162,7 @@ class SlideshowControllerTest {
                 scope.backgroundScope,
                 log,
                 clock = clock,
+                slideLog = slides,
             ).also {
                 it.start()
                 scope.runCurrent()
@@ -171,9 +173,176 @@ class SlideshowControllerTest {
         fun showing(): SlideState.Showing = controller.state.value as SlideState.Showing
 
         fun errors(): List<String> = log.recent(1000).filter { it.level == LogLevel.ERROR }.map { it.message }
+
+        /** The entries of the slide log, oldest first. */
+        fun slideLines(): List<String> = slides.recent(1000).map { it.message }
+
+        /** [seconds] pass on the clock and in virtual time. */
+        fun pass(
+            scope: TestScope,
+            seconds: Long,
+        ) {
+            clock.advance(Duration.ofSeconds(seconds))
+            scope.advanceTimeBy(seconds * 1000)
+            scope.runCurrent()
+        }
     }
 
     private val photos = (1..5).map(::photo)
+
+    /** Spec `slideshow-display`: Slide log › Photo replaced by the timer. */
+    @Test
+    fun `The slide log has an entry with the time on screen when the timer changes the photo`() =
+        runTest {
+            val s = Setup(this, photos)
+            assertEquals(listOf("pass 1 begins: 5 photos, chronological"), s.slideLines())
+            s.pass(this, 30)
+            assertEquals(photos[1], s.shown())
+            assertEquals("shown 30 s, timer, pass 1, 1 of 5: p01.jpg", s.slideLines().last())
+            assertTrue(s.log.recent(1000).none { it.tag == "slides" }, "the app log has no slide entries")
+        }
+
+    /** Spec `slideshow-display`: Slide log; the reason `step`. */
+    @Test
+    fun `A step from a client is logged as step`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.clock.advance(Duration.ofSeconds(12))
+            s.controller.next()
+            runCurrent()
+            assertEquals("shown 12 s, step, pass 1, 1 of 5: p01.jpg", s.slideLines().last())
+            s.pass(this, 30)
+            assertEquals("shown 30 s, timer, pass 1, 2 of 5: p02.jpg", s.slideLines().last(), "the next one is by the timer again")
+        }
+
+    /** Spec `slideshow-display`: Slide log › Display off at night. */
+    @Test
+    fun `The display going off ends the entry and waking begins a new one`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.clock.advance(Duration.ofSeconds(20))
+            s.controller.setResting(true)
+            runCurrent()
+            assertEquals("shown 20 s, display off, pass 1, 1 of 5: p01.jpg", s.slideLines().last())
+            val atNight = s.slideLines().size
+            s.clock.advance(Duration.ofHours(9))
+            s.controller.setResting(false)
+            runCurrent()
+            assertEquals(atNight, s.slideLines().size, "nothing for the night")
+            val first = s.shown()!!
+            s.pass(this, 30)
+            assertEquals("shown 30 s, timer, pass 1, ${first.path.substring(1, 3).toInt()} of 5: ${first.path}", s.slideLines().last())
+        }
+
+    /** Spec `slideshow-display`: Slide log › Next part of a panorama. */
+    @Test
+    fun `Another part of the same photo does not end its entry`() =
+        runTest {
+            val s = Setup(this, photos)
+            val before = s.slideLines().size
+            s.pass(this, 10)
+            s.images.variant = "-fit"
+            s.settings.value = s.settings.value.copy(fillMode = FillMode.FIT)
+            runCurrent()
+            s.images.pending
+                .getValue(photos[0].id)
+                .complete(File(photos[0].path + "-fit"))
+            runCurrent()
+            assertEquals(File(photos[0].path + "-fit"), s.showing().file, "the new part is on screen")
+            assertEquals(before, s.slideLines().size, "no entry for the new part")
+            s.images.readyIds += photos.map { it.id }
+            s.pass(this, 20)
+            assertEquals("shown 30 s, timer, pass 1, 1 of 5: p01.jpg", s.slideLines().last())
+        }
+
+    /** Spec `slideshow-display`: Slide log; the reason `removed`. */
+    @Test
+    fun `A deleted photo on screen is logged as removed`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.clock.advance(Duration.ofSeconds(7))
+            s.library -= photos[0].id
+            s.visible.value = photos.drop(1)
+            runCurrent()
+            assertEquals(photos[1], s.shown())
+            assertEquals("shown 7 s, removed, pass 1, 1 of 5: p01.jpg", s.slideLines().last())
+        }
+
+    /** Spec `slideshow-display`: Slide log; with more than one source the path names its source. */
+    @Test
+    fun `With two sources the slide log names the source before the path`() =
+        runTest {
+            val remote = PhotoEntry(PhotoEntry.idFor("s1a2b3c4d", "Album/p09.jpg"), "s1a2b3c4d", "Album/p09.jpg", 4, 3, 9000L, 1, 1, 1)
+            val s = Setup(this, photos.take(2) + remote)
+            s.pass(this, 30)
+            s.pass(this, 30)
+            assertEquals(remote, s.shown())
+            assertEquals(
+                listOf("shown 30 s, timer, pass 1, 1 of 3: local/p01.jpg", "shown 30 s, timer, pass 1, 2 of 3: local/p02.jpg"),
+                s.slideLines().filter { it.startsWith("shown") },
+            )
+            // The source of the photo on screen is removed: one source is left, so paths stand alone again.
+            s.library -= remote.id
+            s.visible.value = photos.take(2)
+            runCurrent()
+            assertEquals("shown 0 s, removed, pass 1, 3 of 3: Album/p09.jpg", s.slideLines().last { it.startsWith("shown") })
+        }
+
+    /** Spec `slideshow-display`: Passes in the slide log › Second pass. */
+    @Test
+    fun `The slide log names each new pass with its size and order`() =
+        runTest {
+            val three = photos.take(3)
+            val s = Setup(this, three)
+            repeat(4) { s.pass(this, 30) }
+            val lines = s.slideLines()
+            assertEquals(
+                listOf(
+                    "pass 1 begins: 3 photos, chronological",
+                    "shown 30 s, timer, pass 1, 1 of 3: p01.jpg",
+                    "shown 30 s, timer, pass 1, 2 of 3: p02.jpg",
+                    "shown 30 s, timer, pass 1, 3 of 3: p03.jpg",
+                    "pass 2 begins: 3 photos, chronological",
+                    "shown 30 s, timer, pass 2, 1 of 3: p01.jpg",
+                ),
+                lines,
+            )
+        }
+
+    /** Spec `slideshow-display`: Passed-over photos in the slide log › Display size not ready. */
+    @Test
+    fun `A photo without a display size is logged as passed over when a later one is shown`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.images.readyIds -= photos[1].id
+            s.pass(this, 30)
+            assertEquals(photos[2], s.shown())
+            assertEquals(
+                listOf(
+                    "shown 30 s, timer, pass 1, 1 of 5: p01.jpg",
+                    "passed over, not rendered, pass 1, 2 of 5: p02.jpg",
+                ),
+                s.slideLines().takeLast(2),
+            )
+        }
+
+    /** Spec `slideshow-display`: Passed-over photos in the slide log; a search that waits passes over nothing. */
+    @Test
+    fun `No passed-over entry when the search waits for a rendering`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.images.readyIds.retainAll(setOf(photos[0].id))
+            s.pass(this, 30)
+            assertEquals(photos[1].id, s.images.demanded.first(), "the next one is rendered on demand")
+            assertTrue(s.slideLines().none { it.startsWith("passed over") })
+            s.images.pending
+                .getValue(photos[1].id)
+                .complete(File(photos[1].path))
+            runCurrent()
+            assertEquals(photos[1], s.shown())
+            assertTrue(s.slideLines().none { it.startsWith("passed over") }, "it came in its turn")
+            assertEquals("shown 30 s, timer, pass 1, 1 of 5: p01.jpg", s.slideLines().last())
+        }
 
     /**
      * Spec `slideshow-display`: Bounded rendering ahead › Cold cache with 5,000 photos, › Server of all photos

@@ -3,6 +3,7 @@ package io.github.tycho991.openframe.core.log
 import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestFrame
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -26,6 +27,31 @@ class AppLogTest {
             val res = frame.get("/api/v1/logs?limit=1000")
             assertEquals(200, res.statusCode())
             assertTrue("kept in memory" in res.body(), res.body())
+            // Spec `kiosk-host`: Fetching the slide log › Slide log not writable: the same folder fails for it too.
+            frame.core.slideLog.i("slides", "slide kept in memory")
+            val slides = frame.get("/api/v1/logs?log=slides")
+            assertEquals(200, slides.statusCode())
+            assertTrue("slide kept in memory" in slides.body(), slides.body())
+        }
+    }
+
+    /** Spec `kiosk-host`: Fetching the slide log › Fetch the slide log, › Request without a log name. */
+    @Test
+    fun `a paired client fetches the slide log or the app log, and an unknown log is refused`() {
+        TestFrame(dir).use { frame ->
+            frame.core.log.i("test", "in the app log")
+            frame.core.slideLog.i("slides", "shown 30 s, timer, pass 1, 1 of 1: a.jpg")
+            val slides = frame.get("/api/v1/logs?log=slides&limit=500")
+            assertEquals(200, slides.statusCode())
+            assertTrue("shown 30 s, timer, pass 1, 1 of 1: a.jpg" in slides.body(), slides.body())
+            assertFalse("in the app log" in slides.body(), "only the slide log")
+            for (app in listOf(frame.get("/api/v1/logs"), frame.get("/api/v1/logs?log=app"))) {
+                assertEquals(200, app.statusCode())
+                assertTrue("in the app log" in app.body(), app.body())
+                assertFalse("1 of 1: a.jpg" in app.body(), "no slide entries in the app log")
+            }
+            assertEquals(400, frame.get("/api/v1/logs?log=other").statusCode())
+            assertTrue(File(frame.dirs.state, "logs/slides.log").isFile, "the slide log has its own file")
         }
     }
 

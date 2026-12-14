@@ -1191,10 +1191,18 @@ paths:
       tags: [diagnostics]
       operationId: getLogs
       summary: Latest entries of the log.
+      description: >-
+        The app log by default. With `log=slides` the slide log instead: one entry for each photo or video that left
+        the screen (seconds on screen, why it left, its pass, its position in the pass and its path), one for each new
+        pass, and one for each photo the search for the next one passed over.
       parameters:
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 5000, default: 500 }
+        - name: log
+          in: query
+          description: Which log to return.
+          schema: { type: string, enum: [app, slides], default: app }
       responses:
         "200":
           description: The latest entries of the log, oldest first.

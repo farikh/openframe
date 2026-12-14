@@ -29,6 +29,19 @@ class Playlist(
     val size: Int get() = pass.size
 
     /**
+     * The number of the current pass, counted from 1; 0 before the first. The first library, a change of order and every
+     * new pass after the last photo count one up (spec `slideshow-display`, "Passes in the slide log").
+     */
+    var passNumber = 0
+        private set
+
+    /** The position of the current photo in its pass, counted from 1. */
+    val position: Int get() = pos + 1
+
+    /** The order of the current pass. */
+    val currentOrder: Order get() = order
+
+    /**
      * Takes over the visible photos ([visible], by capture date) and the
      * order. Returns `true` if the current photo has dropped out.
      */
@@ -42,6 +55,7 @@ class Playlist(
         if (order != this.order || pass.isEmpty()) {
             this.order = order
             rebuild(keep = before, keepEntry = beforeEntry)
+            passNumber++
             return (before != null && before !in photos).also { if (it) advanced = true }
         }
         when (order) {
@@ -92,6 +106,7 @@ class Playlist(
                 previousPass.size == pass.size && previousPass.toSet() == pass.toSet() -> {
                     previousPass = pass.toList().also { pass = previousPass.toMutableList() }
                     pos = pass.size - 1
+                    passNumber = (passNumber - 1).coerceAtLeast(1)
                 }
 
                 else -> {
@@ -108,9 +123,10 @@ class Playlist(
         internal val previousPass: List<String>,
         internal val pos: Int,
         internal val advanced: Boolean,
+        internal val passNumber: Int,
     )
 
-    fun mark(): Mark = Mark(pass.toList(), previousPass, pos, advanced)
+    fun mark(): Mark = Mark(pass.toList(), previousPass, pos, advanced, passNumber)
 
     /**
      * Goes back to [mark], also to the pass it was in: looking ahead across the end of a pass must not shuffle away the
@@ -118,6 +134,7 @@ class Playlist(
      */
     fun reset(mark: Mark) {
         val id = mark.pass.getOrNull(mark.pos)
+        passNumber = mark.passNumber
         pass = mark.pass.filter { it in photos }.toMutableList()
         previousPass = mark.previousPass.filter { it in photos }
         val found = id?.let { pass.indexOf(it) }?.takeIf { it >= 0 }
@@ -185,6 +202,7 @@ class Playlist(
     }
 
     private fun newPass() {
+        passNumber++
         previousPass = pass.toList()
         if (order == Order.SHUFFLE) {
             val last = pass.lastOrNull()

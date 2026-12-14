@@ -178,6 +178,12 @@ class FrameCore(
 
     val log = AppLog(clock, RotatingFileLog(File(dirs.state, "logs")), sinks = logSinks)
 
+    /**
+     * The slide log (spec `slideshow-display`, "Slide log"): its own files beside the app log, so that the app log keeps
+     * its entries as long as before, and no sinks, so that Logcat is not filled with one line per photo.
+     */
+    val slideLog = AppLog(clock, RotatingFileLog(File(dirs.state, "logs"), name = "slides.log"))
+
     val settings =
         SettingsRepository(
             JsonStore(File(dirs.state, "settings.json"), StoredSettings.serializer(), scope, log, backupOnLoad = true),
@@ -366,6 +372,7 @@ class FrameCore(
             scope,
             log,
             clock = clock,
+            slideLog = slideLog,
         )
 
     /**
@@ -809,7 +816,7 @@ class FrameCore(
         router.displayRoutes(display)
         router.slideshowRoutes(slideshow, photos, health::safe)
         router.updateRoutes(update, clients)
-        router.diagnosticsRoutes(log)
+        router.diagnosticsRoutes(log, slideLog)
     }
 
     /**

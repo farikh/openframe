@@ -29,6 +29,21 @@ class RotatingFileLogTest {
     }
 
     @Test
+    fun `A log with another name rotates on its own`() {
+        val app = RotatingFileLog(dir, maxBytes = 200)
+        val slides = RotatingFileLog(dir, maxBytes = 300, name = "slides.log")
+        repeat(20) { app.append(entry("app $it")) }
+        repeat(30) { slides.append(entry("slide $it")) }
+
+        assertEquals(setOf("openframe.log", "openframe.log.1", "slides.log", "slides.log.1"), dir.list()!!.toSet())
+        assertTrue(app.read(1000).all { it.message.startsWith("app ") })
+        assertTrue(slides.read(1000).all { it.message.startsWith("slide ") })
+        assertEquals("app 19", app.read(1).single().message)
+        assertEquals("slide 29", slides.read(1).single().message)
+        assertTrue(File(dir, "slides.log.1").length() >= 300)
+    }
+
+    @Test
     fun `control characters round-trip and every entry stays one line`() {
         val log = RotatingFileLog(dir)
         val messages =

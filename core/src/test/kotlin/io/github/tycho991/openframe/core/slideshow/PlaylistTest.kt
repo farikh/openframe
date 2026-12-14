@@ -66,6 +66,58 @@ class PlaylistTest {
         assertEquals(ten.toSet(), second.toSet())
     }
 
+    /** Spec `slideshow-display`: Passes in the slide log. */
+    @Test
+    fun `Passes are counted from 1 and a change of order starts a new one`() {
+        val p = Playlist(Random(3))
+        assertEquals(0, p.passNumber)
+        p.update(ten, Order.SHUFFLE)
+        assertEquals(1, p.passNumber)
+        repeat(9) { p.next() }
+        assertEquals(1, p.passNumber, "the tenth photo is still in the first pass")
+        p.next()
+        assertEquals(2, p.passNumber)
+        assertEquals(1, p.position)
+        // A change of the library keeps the pass, a change of order begins a new one.
+        p.update(ten - ten[0], Order.SHUFFLE)
+        assertEquals(2, p.passNumber)
+        p.update(ten, Order.CHRONOLOGICAL)
+        assertEquals(3, p.passNumber)
+        assertEquals(Order.CHRONOLOGICAL, p.currentOrder)
+        p.update(ten - ten[3], Order.CHRONOLOGICAL)
+        assertEquals(3, p.passNumber, "a change of the library in chronological order keeps the pass")
+        // Looking ahead across the end of the pass and back restores its number.
+        val mark = p.mark()
+        repeat(12) { p.next() }
+        assertEquals(4, p.passNumber)
+        p.reset(mark)
+        assertEquals(3, p.passNumber)
+    }
+
+    /** Spec `slideshow-display`: Slide log. */
+    @Test
+    fun `The position counts from 1 and a photo added in the pass raises its size`() {
+        val p = Playlist(Random(5))
+        p.update(ten.take(5), Order.SHUFFLE)
+        assertEquals(1, p.position)
+        assertEquals(5, p.size)
+        p.next()
+        p.next()
+        assertEquals(3, p.position)
+        p.update(ten.take(6), Order.SHUFFLE)
+        assertEquals(6, p.size)
+        assertEquals(1, p.passNumber)
+        val rest = mutableListOf<PhotoEntry>()
+        while (true) {
+            val next = p.next()!!
+            if (p.passNumber != 1) break
+            rest += next
+            assertEquals(3 + rest.size, p.position)
+        }
+        assertEquals(3, rest.size)
+        assertTrue(ten[5] in rest, "the added photo comes in this pass")
+    }
+
     @Test
     fun `Chronological and wrap-around`() {
         val p = Playlist()
