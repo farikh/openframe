@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/tycho991/openframe/compare/v0.19.1...v0.20.0) (2026-12-14)
+
+
+### Features
+
+* log every slide in a slide log of its own ([#191](https://github.com/tycho991/openframe/issues/191)) ([4cfea67](https://github.com/tycho991/openframe/commit/4cfea676167ee0c12b016c69a44ba38d6ad181e5))
+
 ## [0.19.1](https://github.com/tycho991/openframe/compare/v0.19.0...v0.19.1) (2026-12-10)
 
 
