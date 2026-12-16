@@ -5,7 +5,7 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 
 ## 1. The gap in the playlist
 
-- [ ] 1.1 In `core/.../slideshow/Playlist.kt`, add the constructor parameter `minGap: () -> Int` (default `{ 2 }`) and
+- [x] 1.1 In `core/.../slideshow/Playlist.kt`, add the constructor parameter `minGap: () -> Int` (default `{ 2 }`) and
   build the new pass in `newPass` as in design decision 2: `G = max(2, min(minGap(), n / 2))`, free photos shuffled,
   bound photos inserted at random from their minimum `G - (n - i)`; a pass of one photo stays as it is. The old swap of
   the first photo goes, as `G >= 2` covers it. Verify: `PlaylistTest` gets "Across a pass boundary no photo comes back
@@ -16,7 +16,7 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 
 ## 2. The gap from the interval
 
-- [ ] 2.1 In `core/.../slideshow/SlideshowController.kt`, add `gapSlides(intervalSeconds)` (30 minutes in slides,
+- [x] 2.1 In `core/.../slideshow/SlideshowController.kt`, add `gapSlides(intervalSeconds)` (30 minutes in slides,
   rounded up) to the companion and create the playlist with `minGap = { gapSlides(settings.value.intervalSeconds) }`.
   Verify: `SlideshowControllerTest` gets "gapSlides covers 30 minutes" (5 s → 360, 30 s → 60, 45 s → 40, 3600 s → 1)
   and "The pass after the first keeps the gap at the configured interval" (a library of 8 photos at 30 seconds, the
@@ -24,7 +24,7 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 
 ## 3. Checks
 
-- [ ] 3.1 `./gradlew check` is green, and `openspec validate shuffle-min-gap` ends with exit 0 and without warnings.
+- [x] 3.1 `./gradlew check` is green, and `openspec validate shuffle-min-gap` ends with exit 0 and without warnings.
 - [ ] 3.2 Device row in the private device checklist: on the frame with the large library, read `GET /logs?log=slides`
   after two pass boundaries and check that no photo comes again across a boundary within 60 slides (at 30 seconds),
   and that every pass still has as many `shown` entries as photos.

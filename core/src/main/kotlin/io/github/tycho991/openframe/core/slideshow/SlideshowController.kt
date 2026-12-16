@@ -250,7 +250,7 @@ class SlideshowController(
         ) : Command
     }
 
-    private val playlist = Playlist(random)
+    private val playlist = Playlist(random) { gapSlides(settings.value.intervalSeconds) }
     private val commands = Channel<Command>(Channel.UNLIMITED)
     private val _state = MutableStateFlow<SlideState>(SlideState.Loading)
     private val _paused = MutableStateFlow(false)
@@ -1000,19 +1000,28 @@ class SlideshowController(
             }
     }
 
-    private companion object {
-        const val TAG = "slideshow"
-        const val SLIDES_TAG = "slides"
-        const val NEXT_AHEAD = 2
-        const val PREFETCH_AHEAD = 10
+    internal companion object {
+        private const val TAG = "slideshow"
+        private const val SLIDES_TAG = "slides"
+        private const val NEXT_AHEAD = 2
+        private const val PREFETCH_AHEAD = 10
 
         /** Photos rendered on demand in a row while none is ready, before the next tick tries the following ones. */
-        const val MAX_DEMAND_ATTEMPTS = 3
+        private const val MAX_DEMAND_ATTEMPTS = 3
 
         /** A video that has not started this long after it appeared counts as failed. */
-        const val START_TIMEOUT_MS = 30_000L
+        private const val START_TIMEOUT_MS = 30_000L
 
         /** Playing time past a video's length after which its end counts as reported. */
-        const val WATCHDOG_MARGIN_MS = 30_000L
+        private const val WATCHDOG_MARGIN_MS = 30_000L
+
+        /** The target gap in time between two appearances of a photo across a pass boundary, with `shuffle`. */
+        private const val GAP_SECONDS = 30 * 60
+
+        /**
+         * The slides that fill [GAP_SECONDS] at [intervalSeconds], rounded up (design decision 1 of `shuffle-min-gap`);
+         * the playlist caps it by the size of the pass.
+         */
+        internal fun gapSlides(intervalSeconds: Int): Int = (GAP_SECONDS + intervalSeconds - 1) / intervalSeconds
     }
 }

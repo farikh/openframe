@@ -9,9 +9,14 @@ import kotlin.random.Random
  * Order of the slideshow. With `shuffle` every visible photo appears
  * once per pass before any repeats. With `chronological`
  * ascending by capture date. After the last photo a new pass begins.
+ *
+ * [minGap] is the target for the gap in slides between two appearances of a photo across the boundary of two passes
+ * with `shuffle` (spec `slideshow-display`, "Gap at the start of a pass"). It is read at each new pass; the playlist
+ * caps it at half the pass and keeps it at 2 or more.
  */
 class Playlist(
     private val random: Random = Random.Default,
+    private val minGap: () -> Int = { 2 },
 ) {
     private var order = Order.SHUFFLE
     private var photos: Map<String, PhotoEntry> = emptyMap()
@@ -204,15 +209,27 @@ class Playlist(
     private fun newPass() {
         passNumber++
         previousPass = pass.toList()
-        if (order == Order.SHUFFLE) {
-            val last = pass.lastOrNull()
-            pass.shuffle(random)
-            // No photo twice in a row across the boundary of two passes.
-            if (pass.size > 1 && pass.first() == last) {
-                val swap = 1 + random.nextInt(pass.size - 1)
-                pass[0] = pass[swap].also { pass[swap] = pass[0] }
-            }
-        }
+        if (order == Order.SHUFFLE) pass = shuffledWithGap(pass)
         pos = 0
+    }
+
+    /**
+     * A new random order of [old] in which no photo comes back within the gap (design decision 2 of `shuffle-min-gap`).
+     * The photo at index `i` of [old], `n` photos long, has `n - i + j` slides to its next appearance at index `j`, so it
+     * needs `j >= gap - (n - i)`. The free photos are shuffled, then the bound ones are inserted in random order, each at
+     * a random index from its minimum on. An insertion only moves the photos behind it back, so none falls below its
+     * minimum, and with `gap <= n / 2` (or 2 for 2 or 3 photos) the list is always long enough.
+     */
+    private fun shuffledWithGap(old: List<String>): MutableList<String> {
+        val n = old.size
+        if (n < 2) return old.toMutableList()
+        val gap = maxOf(2, minOf(minGap(), n / 2))
+        val firstBound = n - gap + 1
+        val next = old.subList(0, firstBound).shuffled(random).toMutableList()
+        for (i in (firstBound until n).shuffled(random)) {
+            val min = gap - (n - i)
+            next.add(min + random.nextInt(next.size - min + 1), old[i])
+        }
+        return next
     }
 }

@@ -227,4 +227,76 @@ class PlaylistTest {
         assertEquals(listOf(ten[9], ten[0], ten[1]), p.upcoming(3))
         assertEquals(ten[9], p.next(), "upcoming does not move")
     }
+
+    /** The ids of [passes] passes of [photos] in the order shown, starting with the first photo after the library. */
+    private fun shownIds(
+        photos: List<PhotoEntry>,
+        passes: Int,
+        seed: Long,
+        minGap: Int,
+    ): List<String> {
+        val p = Playlist(Random(seed)) { minGap }
+        p.update(photos, Order.SHUFFLE)
+        val shown = mutableListOf(p.current!!.id)
+        repeat(photos.size * passes - 1) { shown += p.next()!!.id }
+        return shown
+    }
+
+    /** The smallest number of slides between two appearances of the same photo. */
+    private fun shortestGap(shown: List<String>): Int {
+        val last = HashMap<String, Int>()
+        var shortest = Int.MAX_VALUE
+        shown.forEachIndexed { i, id ->
+            last[id]?.let { shortest = minOf(shortest, i - it) }
+            last[id] = i
+        }
+        return shortest
+    }
+
+    /** Spec `slideshow-display`, "Gap at the start of a pass" › Large library. */
+    @Test
+    fun `Across a pass boundary no photo comes back within the gap`() {
+        val photos = (1..156).map { photo(it) }
+        for (seed in 1L..5L) {
+            assertEquals(60, shortestGap(shownIds(photos, passes = 40, seed = seed, minGap = 60)), "seed $seed")
+        }
+    }
+
+    /** Spec `slideshow-display`, "Gap at the start of a pass" › Small library. */
+    @Test
+    fun `The gap is at most half the pass`() {
+        val shown = shownIds(ten, passes = 200, seed = 7, minGap = 60)
+        assertEquals(5, shortestGap(shown))
+        // The last photo of a pass may go to any index from 4 on in the next: over many passes it takes several.
+        val places =
+            shown
+                .chunked(10)
+                .zipWithNext { a, b -> b.indexOf(a.last()) }
+                .toSet()
+        assertTrue(places.min() >= 4, "places $places")
+        assertTrue(places.size >= 4, "places $places")
+    }
+
+    /** Spec `slideshow-display`, "Gap at the start of a pass" › Long interval. */
+    @Test
+    fun `With 2 and 3 photos the last one does not come first`() {
+        for (n in 2..3) {
+            val photos = (1..n).map { photo(it) }
+            for (seed in 1L..20L) {
+                val gap = shortestGap(shownIds(photos, passes = 20, seed = seed, minGap = 1))
+                assertTrue(gap >= 2, "n $n, seed $seed: gap $gap")
+            }
+        }
+    }
+
+    /** Spec `slideshow-display`, "Gap at the start of a pass" › Every photo once per pass. */
+    @Test
+    fun `Every photo comes once in each pass with a gap`() {
+        val photos = (1..156).map { photo(it) }
+        val all = photos.map { it.id }.toSet()
+        shownIds(photos, passes = 6, seed = 3, minGap = 60).chunked(156).forEachIndexed { i, pass ->
+            assertEquals(156, pass.size, "pass ${i + 1}")
+            assertEquals(all, pass.toSet(), "pass ${i + 1}")
+        }
+    }
 }

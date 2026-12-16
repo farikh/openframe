@@ -455,6 +455,57 @@ class SlideshowControllerTest {
 
     private fun SlideshowController.shown() = (state.value as SlideState.Showing).photo
 
+    /** Design decision 1 of `shuffle-min-gap`: 30 minutes in slides, rounded up. */
+    @Test
+    fun `gapSlides covers 30 minutes`() {
+        assertEquals(360, SlideshowController.gapSlides(5))
+        assertEquals(60, SlideshowController.gapSlides(30))
+        assertEquals(40, SlideshowController.gapSlides(45))
+        assertEquals(1, SlideshowController.gapSlides(3600))
+    }
+
+    /** [count] photos stepped through by a seeded controller with `shuffle` at [intervalSeconds], as shown. */
+    private fun TestScope.steppedIds(
+        photos: List<PhotoEntry>,
+        seed: Int,
+        intervalSeconds: Int,
+        count: Int,
+    ): List<String> {
+        val (controller, _, settings) = seeded(photos, Order.SHUFFLE, seed)
+        settings.value = settings.value.copy(intervalSeconds = intervalSeconds)
+        runCurrent()
+        val shown = mutableListOf(controller.shown().id)
+        repeat(count - 1) {
+            controller.next()
+            runCurrent()
+            shown += controller.shown().id
+        }
+        return shown
+    }
+
+    /** Spec `slideshow-display`, "Gap at the start of a pass": the gap follows the configured interval. */
+    @Test
+    fun `The pass after the first keeps the gap at the configured interval`() =
+        runTest {
+            val eight = (1..8).map(::photo)
+            for (seed in 1..10) {
+                val shown = steppedIds(eight, seed, intervalSeconds = 30, count = 16)
+                // 60 slides capped at half the pass: 4, so the last photo of pass 1 is not among the first 3 of pass 2.
+                assertTrue(shown.subList(8, 16).indexOf(shown[7]) >= 3, "seed $seed: $shown")
+                assertEquals(eight.map { it.id }.toSet(), shown.subList(8, 16).toSet(), "seed $seed: pass 2 is complete")
+            }
+            // At 5 minutes the gap is 6 slides, below the cap of 10 for 20 photos: some photo comes back after exactly 6.
+            val twenty = (1..20).map(::photo)
+            val shown = steppedIds(twenty, seed = 3, intervalSeconds = 300, count = 20 * 30)
+            val last = HashMap<String, Int>()
+            var shortest = Int.MAX_VALUE
+            shown.forEachIndexed { i, id ->
+                last[id]?.let { shortest = minOf(shortest, i - it) }
+                last[id] = i
+            }
+            assertEquals(6, shortest)
+        }
+
     /** Review of `library-performance`: a result of a rendering on demand after the order changed follows the new order. */
     @Test
     fun `A result on demand after the order changed goes by the new order`() =
