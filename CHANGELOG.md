@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.0](https://github.com/tycho991/openframe/compare/v0.20.0...v0.21.0) (2026-12-16)
+
+
+### Features
+
+* keep a minimum gap when shuffle starts a new pass ([#196](https://github.com/tycho991/openframe/issues/196)) ([2c8da77](https://github.com/tycho991/openframe/commit/2c8da771ad1a850e5582afd28e8a3edb4b127505))
+
+
+### Bug Fixes
+
+* **deps:** update Gradle to 9.9.4 ([#193](https://github.com/tycho991/openframe/issues/193)) ([d5d6866](https://github.com/tycho991/openframe/commit/d5d68667457928ac7a0462acb1a1b2a55031cd3d))
+
 ## [0.20.0](https://github.com/tycho991/openframe/compare/v0.19.1...v0.20.0) (2026-12-14)
 
 
