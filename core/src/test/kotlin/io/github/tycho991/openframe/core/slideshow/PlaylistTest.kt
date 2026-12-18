@@ -299,4 +299,76 @@ class PlaylistTest {
             assertEquals(all, pass.toSet(), "pass ${i + 1}")
         }
     }
+
+    /** Spec `slideshow-display`, "Next photo after the photo on screen left the order". */
+    @Test
+    fun `Upcoming starts with the next photo after the one on screen was hidden`() {
+        for (order in Order.entries) {
+            for (seed in 1..10) {
+                val p = Playlist(Random(seed))
+                p.update(ten, order)
+                repeat(3) { p.next() }
+                val onScreen = p.current!!
+                assertTrue(p.update(ten - onScreen, order))
+                val upcoming = p.upcoming(10)
+                if (order == Order.CHRONOLOGICAL) {
+                    assertEquals(9, upcoming.size, "every photo of the pass once")
+                    assertEquals((ten - onScreen).toSet(), upcoming.toSet())
+                } else {
+                    assertEquals(6, upcoming.size, "the rest of the pass, $seed")
+                }
+                assertEquals(upcoming, upcoming.indices.map { p.next() }, "$order, seed $seed")
+            }
+        }
+    }
+
+    /** Spec `slideshow-display`, "New pass after the last photo left the order" › Last photo of a shuffle pass deleted. */
+    @Test
+    fun `Deleting the last photo of a shuffle pass starts a new pass`() {
+        var reordered = false
+        for (seed in 1..20) {
+            val p = Playlist(Random(seed)) { 60 }
+            p.update(ten, Order.SHUFFLE)
+            val first = listOf(p.current!!) + (1..9).map { p.next()!! }
+            assertTrue(p.update(ten - first.last(), Order.SHUFFLE))
+            assertEquals(2, p.passNumber, "seed $seed")
+            assertEquals(1, p.position, "seed $seed")
+            val second = (1..9).map { p.next()!! }
+            assertEquals((ten - first.last()).toSet(), second.toSet(), "seed $seed")
+            assertEquals(2, p.passNumber, "seed $seed")
+            if (second != first.dropLast(1)) reordered = true
+            // The gap at the start of a pass: capped at half the 9 photos left, so 4 slides.
+            assertTrue(shortestGap((first + second).map { it.id }) >= 4, "seed $seed")
+        }
+        assertTrue(reordered, "a new random order, not the old pass again")
+    }
+
+    /** Spec `slideshow-display`, "New pass after the last photo left the order" › Last photo of a chronological pass hidden. */
+    @Test
+    fun `Hiding the newest photo with chronological starts a new pass`() {
+        val p = Playlist()
+        p.update(ten, Order.CHRONOLOGICAL)
+        repeat(9) { p.next() }
+        assertEquals(ten[9], p.current)
+        assertTrue(p.update(ten - ten[9], Order.CHRONOLOGICAL))
+        assertEquals(2, p.passNumber)
+        assertEquals(ten[0], p.next())
+        assertEquals(2, p.passNumber)
+    }
+
+    /** Spec `slideshow-display`, "New pass after the last photo left the order" › New photo in the same update. */
+    @Test
+    fun `A new photo in the same update comes before the new pass`() {
+        for (seed in 1..10) {
+            val p = Playlist(Random(seed))
+            p.update(ten, Order.SHUFFLE)
+            repeat(9) { p.next() }
+            val added = photo(11)
+            assertTrue(p.update(ten - p.current!! + added, Order.SHUFFLE))
+            assertEquals(added, p.next(), "seed $seed")
+            assertEquals(1, p.passNumber, "still the first pass, seed $seed")
+            p.next()
+            assertEquals(2, p.passNumber, "seed $seed")
+        }
+    }
 }

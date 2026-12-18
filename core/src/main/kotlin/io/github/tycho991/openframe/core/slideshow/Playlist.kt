@@ -65,7 +65,9 @@ class Playlist(
         }
         when (order) {
             Order.CHRONOLOGICAL -> {
-                rebuild(keep = before, keepEntry = beforeEntry)
+                // The photo on screen was the newest and left: the order starts over, a new pass (spec
+                // `slideshow-display`, "New pass after the last photo left the order").
+                if (rebuild(keep = before, keepEntry = beforeEntry)) passNumber++
             }
 
             Order.SHUFFLE -> {
@@ -79,6 +81,10 @@ class Playlist(
                     pass.add(from + random.nextInt(pass.size - from + 1), id)
                 }
                 previousPass = previousPass.filter { it in photos }
+                // The photo on screen was the last of its pass and left, and no new photo came after it: nothing of
+                // this pass is left, so a new one begins, shuffled with the gap as after the last photo (design
+                // decision 2 of `playlist-removal-fixes`). Starting this pass over would show it in the same order.
+                if (pos >= pass.size && pass.isNotEmpty() && before != null && before !in photos) newPass()
             }
         }
         if (pos >= pass.size) pos = 0
@@ -169,8 +175,10 @@ class Playlist(
     fun upcoming(n: Int): List<PhotoEntry> {
         if (pass.isEmpty()) return emptyList()
         val result = ArrayList<PhotoEntry>(n)
-        var i = pos + 1
-        while (result.size < minOf(n, pass.size - 1)) {
+        // The photo on screen left the order: [pos] already points to the one that comes next, and every photo of the
+        // pass is still to come (spec `slideshow-display`, "Next photo after the photo on screen left the order").
+        var i = if (advanced) pos else pos + 1
+        while (result.size < minOf(n, if (advanced) pass.size else pass.size - 1)) {
             if (i >= pass.size) {
                 // In the new pass the order is still open with shuffle.
                 if (order == Order.SHUFFLE) break
@@ -182,10 +190,14 @@ class Playlist(
         return result
     }
 
+    /**
+     * Builds the pass anew and keeps the position at [keep], or after [keepEntry] in the sort order if it left. Returns
+     * `true` if it left and no photo comes after it, so the order starts over at the first photo.
+     */
     private fun rebuild(
         keep: String?,
         keepEntry: PhotoEntry?,
-    ) {
+    ): Boolean {
         val ids = photos.keys.toList()
         pass =
             when (order) {
@@ -193,17 +205,18 @@ class Playlist(
                 Order.SHUFFLE -> ids.shuffled(random)
             }.toMutableList()
         previousPass = emptyList()
-        pos = keep?.let { pass.indexOf(it) }?.takeIf { it >= 0 }
-            ?: keepEntry?.let { gone ->
-                // Dropped out: continue with the photo that comes after it in the sort order.
-                pass.indexOfFirst { DATE_ORDER.compare(photos.getValue(it), gone) > 0 }.takeIf { it >= 0 }
-            } ?: 0
+        val kept = keep?.let { pass.indexOf(it) }?.takeIf { it >= 0 }
+        // Dropped out: continue with the photo that comes after it in the sort order.
+        val after =
+            if (kept == null) keepEntry?.let { gone -> pass.indexOfFirst { DATE_ORDER.compare(photos.getValue(it), gone) > 0 } } else null
+        pos = kept ?: after?.takeIf { it >= 0 } ?: 0
         if (order == Order.SHUFFLE && keep != null && keep in photos) {
             // The current photo is at the start so that the pass is complete from here on.
             pass.remove(keep)
             pass.add(0, keep)
             pos = 0
         }
+        return after == -1 && pass.isNotEmpty()
     }
 
     private fun newPass() {

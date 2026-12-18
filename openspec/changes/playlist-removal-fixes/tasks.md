@@ -5,7 +5,7 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 
 ## 1. Upcoming photos after the photo on screen left
 
-- [ ] 1.1 In `core/.../slideshow/Playlist.kt`, let `upcoming(n)` start at `pos` and return up to `pass.size` photos
+- [x] 1.1 In `core/.../slideshow/Playlist.kt`, let `upcoming(n)` start at `pos` and return up to `pass.size` photos
   while `advanced` (design decision 1). Verify: `PlaylistTest` gets "Upcoming starts with the next photo after the one
   on screen was hidden" for `shuffle` and `chronological` (the first upcoming photo is the one the next `next()`
   returns, and with `chronological` the list holds every photo of the pass once); `SlideshowControllerTest` gets
@@ -14,7 +14,7 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 
 ## 2. New pass after the last photo left
 
-- [ ] 2.1 In `Playlist.update`, begin a new pass with `newPass()` when the photo on screen left with `shuffle` and
+- [x] 2.1 In `Playlist.update`, begin a new pass with `newPass()` when the photo on screen left with `shuffle` and
   `pos` is past the end of a non-empty pass, and count a new pass with `chronological` when no photo comes after it by
   date (design decision 2). Verify: `PlaylistTest` gets "Deleting the last photo of a shuffle pass starts a new pass"
   (10 photos, several seeds: the pass number counts up, the next 9 photos are each photo once, the order differs from
@@ -26,5 +26,5 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 
 ## 3. Checks
 
-- [ ] 3.1 `./gradlew check` is green, and `openspec validate playlist-removal-fixes` ends with exit 0 and without
+- [x] 3.1 `./gradlew check` is green, and `openspec validate playlist-removal-fixes` ends with exit 0 and without
   warnings.

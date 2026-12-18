@@ -846,6 +846,52 @@ class SlideshowControllerTest {
             assertEquals(photos[3], s.shown())
         }
 
+    /** Spec `slideshow-display`: Next photo after the photo on screen left the order › Album hidden while its photo is on screen. */
+    @Test
+    fun `Hiding the photo on screen keeps the next photo rendered ahead`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.visible.value = photos.drop(1)
+            runCurrent()
+            assertEquals(photos[0], s.shown(), "hidden: it stays until the next change")
+            assertEquals(
+                photos.subList(1, 3).map { it.id },
+                s.images.windows
+                    .last()
+                    .first,
+                "the next two",
+            )
+            assertEquals(
+                photos[1],
+                s.controller.nextUp.value
+                    ?.first,
+            )
+            s.pass(this, 30)
+            assertEquals(photos[1], s.shown())
+            assertTrue(s.slideLines().none { it.startsWith("passed over") })
+        }
+
+    /** Spec `slideshow-display`: New pass after the last photo left the order; the slide log counts it. */
+    @Test
+    fun `Deleting the last photo of a pass logs a new pass`() =
+        runTest {
+            val three = photos.take(3)
+            val s = Setup(this, three)
+            repeat(2) { s.pass(this, 30) }
+            assertEquals(three[2], s.shown())
+            s.library -= three[2].id
+            s.visible.value = three.take(2)
+            runCurrent()
+            assertEquals(three[0], s.shown())
+            assertEquals(
+                listOf(
+                    "shown 0 s, removed, pass 1, 3 of 3: p03.jpg",
+                    "pass 2 begins: 2 photos, chronological",
+                ),
+                s.slideLines().takeLast(2),
+            )
+        }
+
     // Spec `display-schedule` › Slideshow rests while the display is off.
 
     @Test
