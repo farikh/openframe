@@ -24,7 +24,8 @@ data class DriveItem(
 object DrivePage {
     private val ANCHOR =
         Regex("<a\\b[^>]*?href=\"(https://(?:drive|docs)\\.google\\.com/[^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-    private val FILE = Regex("^https://drive\\.google\\.com/file/d/([-\\w]{10,128})(?:[/?#]|$)")
+    private val FILE = Regex("^https://(?:drive|docs)\\.google\\.com/file/d/([-\\w]{10,128})(?:[/?#]|$)")
+    private val DOCUMENT = Regex("^https://docs\\.google\\.com/")
     private val FOLDER = Regex("^https://drive\\.google\\.com/[^?#]*folders/([-\\w]{10,128})(?:[/?#]|$)")
     private val RESOURCE_KEY = Regex("[?&]resourcekey=([-\\w]{1,128})")
     private val ENTRY_TITLE = Regex("class=\"flip-entry-title\"[^>]*>(.*?)</div>", RegexOption.DOT_MATCHES_ALL)
@@ -39,12 +40,15 @@ object DrivePage {
     fun items(html: String): List<DriveItem> {
         val items = ArrayList<DriveItem>()
         var links = 0
+        var understood = 0
         for (match in ANCHOR.findAll(html)) {
             links++
             val href = unescape(match.groupValues[1])
             val content = match.groupValues[2]
             val folder = FOLDER.find(href)
-            val id = (folder ?: FILE.find(href))?.groupValues?.get(1) ?: continue
+            val id = (folder ?: FILE.find(href))?.groupValues?.get(1)
+            if (id != null || DOCUMENT.containsMatchIn(href)) understood++
+            if (id == null) continue
             items +=
                 DriveItem(
                     id = id,
@@ -65,7 +69,7 @@ object DrivePage {
                 )
         }
         val entries = ENTRY.findAll(html).count()
-        if (links < entries || (links == 0 && !html.contains(ENTRIES))) {
+        if (understood < entries || (understood == 0 && (links > 0 || !html.contains(ENTRIES)))) {
             throw SourceException(SourceException.Kind.PROTOCOL, "Google Drive sent a folder page that the frame does not understand")
         }
         return items

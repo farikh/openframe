@@ -149,20 +149,25 @@ abstract class DriveFolder(
         val out = ArrayList<RemoteFile>(found.size)
         for ((path, items) in found.groupBy({ it.first }, { it.second })) {
             items.distinctBy { it.id }.sortedBy { it.id }.forEachIndexed { i, item ->
-                val own = if (i == 0) path else numbered(path, item.id)
-                if (i > 0 && !taken.add(own)) return@forEachIndexed
+                val own = if (i == 0) path else unused(path, item.id, taken)
                 out += RemoteFile(own, FileRef(item.id, item.revision, item.resourceKey).etag, item.size, item.modifiedMs)
             }
         }
         return out
     }
 
-    private fun numbered(
+    /** [path] with [id] in the name, and a number if a file is called that already; added to [taken]. */
+    private fun unused(
         path: String,
         id: String,
+        taken: MutableSet<String>,
     ): String {
-        val dot = path.lastIndexOf('.')
-        return "${path.substring(0, dot.coerceAtLeast(0))} ($id)${path.substring(dot.coerceAtLeast(0))}"
+        val dot = path.lastIndexOf('.').takeIf { it > path.lastIndexOf('/') } ?: path.length
+        val stem = "${path.substring(0, dot)} ($id)"
+        val extension = path.substring(dot)
+        return generateSequence(1) { it + 1 }
+            .map { n -> if (n == 1) "$stem$extension" else "$stem ($n)$extension" }
+            .first(taken::add)
     }
 
     /** The name as one segment of a path, with an extension for an image or video that has none in Drive. */

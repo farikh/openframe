@@ -98,6 +98,26 @@ class DriveFolderTest {
     }
 
     @Test
+    fun `a generated name that another file has already does not drop a photo`() {
+        google.folder(ROOT, "Root")
+        google.public += ROOT
+        google.file("file-000001", ROOT, "same.jpg", byteArrayOf(1))
+        google.file("file-000002", ROOT, "same.jpg", byteArrayOf(2))
+        google.file("file-000003", ROOT, "same (file-000002).jpg", byteArrayOf(3))
+        val files = clients.folder(public, "/").list(true)
+        assertEquals(setOf("file-000001", "file-000002", "file-000003"), files.map { it.etag.substringBefore(':') }.toSet())
+        assertEquals(3, files.map { it.path }.toSet().size)
+    }
+
+    @Test
+    fun `Google's own documents are no photos and no error`() {
+        google.folder(ROOT, "Root")
+        val entry = "<div class=\"flip-entry\"><a href=\"https://docs.google.com/document/d/doc-0000001/edit\">Notes</a></div>"
+        google.override = { FakeGoogle.respond(it, 200, "<div class=\"flip-entries\">$entry</div>".toByteArray(), "text/html") }
+        assertEquals(emptyList<RemoteFile>(), clients.folder(public, "/").list(true))
+    }
+
+    @Test
     fun `a page that is not understood fails and an empty folder does not`() {
         google.folder(ROOT, "Root")
         google.public += ROOT
@@ -105,6 +125,9 @@ class DriveFolderTest {
         for (html in listOf(
             "<html><body>We are sorry</body></html>",
             "<div class=\"flip-entries\"><div class=\"flip-entry\"><button>photo.jpg</button></div></div>",
+            // A link of a kind the frame does not know may be a photo.
+            "<div class=\"flip-entries\"><div class=\"flip-entry\"><a href=\"https://drive.google.com/open?id=file-000001\">a.jpg</a></div></div>",
+            "<div class=\"flip-entries\"><a href=\"https://drive.google.com/open?id=file-000001\">a.jpg</a></div>",
         )) {
             google.override = { FakeGoogle.respond(it, 200, html.toByteArray(), "text/html") }
             assertEquals(SourceException.Kind.PROTOCOL, failure { clients.folder(public, "/").list(true) }.kind)
