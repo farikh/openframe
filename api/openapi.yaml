@@ -363,12 +363,15 @@ paths:
     post:
       tags: [photos]
       operationId: batchPhotos
-      summary: Hide, unhide or delete several photos.
+      summary: Hide, unhide, move or delete several photos.
       description: >-
         One change of the library: `libraryVersion` changes at most once, however many IDs the batch has. A delete
         moves the files of local photos to the trash (`GET /trash`), where they stay for 7 days. A delete batch with a
         local photo is refused with 503 (`storage_unavailable`) while the photo folder is unavailable, and then deletes
-        nothing.
+        nothing. `move` moves the files of local photos to `album`, which is created if it does not exist. A moved photo
+        gets another ID and keeps its hidden state, comment, section and rotation; a photo that is in the album already
+        stays as it is. A move is refused with 503 like a delete, and with 400 `invalid_album` for an album that cannot be
+        a folder.
       requestBody:
         required: true
         content:
@@ -920,14 +923,16 @@ paths:
     post:
       tags: [sources]
       operationId: addShare
-      summary: Add the link of a Nextcloud folder share as a source.
+      summary: Add a shared Nextcloud folder or a Google Drive folder as a source.
       description: >-
         The frame reads the share once before storing it; on any failure nothing is stored. A link that is no share
         is a field error at `link` (`validation_failed`), a share that does not exist `share_not_found`, the share
         of a single file `share_not_a_folder` and a "file drop" share that only accepts uploads `share_not_readable`, all
         at `link`; a protected share without a password
-        `share_password_required` and with a wrong one `share_password_wrong`, both at `password`. An account is
-        added with the login flow instead (`POST /sources/login`).
+        `share_password_required` and with a wrong one `share_password_wrong`, both at `password`. A Google Drive folder
+        that the frame may not read is `drive_not_shared` at `link`; a service account whose key Google refuses is
+        `drive_key_refused` and one in a project without the Drive API `drive_api_disabled`, both at
+        `serviceAccountKey`. A Nextcloud account is added with the login flow instead (`POST /sources/login`).
       requestBody:
         required: true
         content:
@@ -1304,7 +1309,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     BadGateway:
-      description: "The frame could not talk to the server of a source (`nextcloud_unreachable`: not reachable, certificate not trusted, not a Nextcloud server), or the login answer of the server points to an insecure address or another server (`nextcloud_insecure_login`: check `overwriteprotocol` and `trusted_proxies` on the server)."
+      description: "The frame could not talk to the server of a source (`nextcloud_unreachable`: not reachable, certificate not trusted, not a Nextcloud server; `drive_unreachable`: Google Drive did not answer as expected), or the login answer of the server points to an insecure address or another server (`nextcloud_insecure_login`: check `overwriteprotocol` and `trusted_proxies` on the server)."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1344,8 +1349,8 @@ components:
 
     SourceKind:
       type: string
-      enum: [nextcloud-account, nextcloud-share]
-      description: "`nextcloud-account`: an account connected with the login flow; `nextcloud-share`: the link of a folder share."
+      enum: [nextcloud-account, nextcloud-share, google-drive]
+      description: "`nextcloud-account`: an account connected with the login flow; `nextcloud-share`: the link of a folder share; `google-drive`: a Google Drive folder."
 
     SourceErrorCode:
       type: string
@@ -1435,7 +1440,7 @@ components:
         id: { type: string, pattern: "^[a-z][a-z0-9]{0,15}$", description: "The source part of the IDs of its photos." }
         kind: { $ref: "#/components/schemas/SourceKind" }
         serverUrl: { type: string, description: "Address of the server, without the share token." }
-        user: { type: [string, "null"], description: "Login name of an account, `null` for a share." }
+        user: { type: [string, "null"], description: "Login name of an account or address of a service account, `null` for a share." }
         settings: { $ref: "#/components/schemas/SourceSettings" }
         status: { $ref: "#/components/schemas/SourceStatus" }
 
@@ -1454,11 +1459,16 @@ components:
       additionalProperties: false
       required: [kind, link]
       properties:
-        kind: { type: string, const: nextcloud-share }
+        kind: { type: string, enum: [nextcloud-share, google-drive] }
         link:
           type: string
-          description: "The link of the share, `http(s)://host[/path][/index.php]/s/<token>`."
-        password: { type: string, description: "The password of a protected share. Only given here, never returned." }
+          description: "The link of the share, `http(s)://host[/path][/index.php]/s/<token>`, or of the folder, `https://drive.google.com/drive/folders/<id>`."
+        password: { type: string, description: "The password of a protected Nextcloud share. Only given here, never returned." }
+        serviceAccountKey:
+          type: string
+          description: >-
+            For a Google Drive folder: the content of the JSON key file of a service account with which the folder is
+            shared. Without it the folder has to be shared with everyone who has the link. Only given here, never returned.
         name:
           type: string
           description: >-
@@ -2105,12 +2115,15 @@ components:
       additionalProperties: false
       required: [action, ids]
       properties:
-        action: { type: string, enum: [hide, show, delete] }
+        action: { type: string, enum: [hide, show, move, delete] }
         ids:
           type: array
           minItems: 1
           maxItems: 10000
           items: { type: string }
+        album:
+          type: string
+          description: "Required for `move` and only allowed there: the album path as for an upload, empty for no album."
 
     BatchResult:
       type: object

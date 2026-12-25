@@ -7,11 +7,12 @@
   import { LIMITS } from "../lib/limits";
   import { poll } from "../lib/poll";
   import { api } from "../lib/session.svelte";
+  import DriveForm from "./DriveForm.svelte";
   import SourceCard from "./SourceCard.svelte";
 
   let sources = $state<Source[] | null>(null);
   let error = $state<string | null>(null);
-  let tab = $state<"share" | "account">("share");
+  let tab = $state<"share" | "account" | "drive">("share");
 
   let link = $state("");
   let password = $state("");
@@ -81,6 +82,11 @@
     );
   });
 
+  /** At once, so that it shows its first sync running. */
+  function showAdded(added: Source) {
+    sources = [...(sources ?? []).filter((s) => s.id !== added.id), added];
+  }
+
   async function addShare(event: SubmitEvent) {
     event.preventDefault();
     linkError = passwordError = nameError = shareMessage = null;
@@ -96,8 +102,7 @@
         ...(name.trim() ? { name: name.trim() } : {}),
       });
       link = password = name = "";
-      // At once, so that it shows its first sync running.
-      sources = [...(sources ?? []).filter((s) => s.id !== added.id), added];
+      showAdded(added);
     } catch (e) {
       if (e instanceof ApiError && e.fields["password"]) passwordError = errorMessage(e);
       else if (e instanceof ApiError && e.fields["link"])
@@ -174,10 +179,24 @@
         >
           {t("sources.tab.account")}
         </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-drive"
+          aria-selected={tab === "drive"}
+          aria-controls="panel-drive"
+          onclick={() => (tab = "drive")}
+        >
+          {t("sources.tab.drive")}
+        </button>
       </div>
     {/if}
 
-    {#if !full && tab === "share"}
+    {#if !full && tab === "drive"}
+      <div id="panel-drive" role="tabpanel" aria-labelledby="tab-drive">
+        <DriveForm onadded={showAdded} />
+      </div>
+    {:else if !full && tab === "share"}
       <div id="panel-share" role="tabpanel" aria-labelledby="tab-share">
         <form onsubmit={addShare} novalidate>
           <div class="field">

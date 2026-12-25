@@ -271,7 +271,8 @@ API and the admin interface still call every item a photo.
 ## Photos from other sources
 
 Next to the local photo folder the frame can show photos from up to eight remote sources at the same time: the link
-of a shared Nextcloud folder, or a folder of a Nextcloud account. The frame only reads them; nothing is changed on
+of a shared Nextcloud folder, a folder of a Nextcloud account, or a Google Drive folder. The frame only reads them;
+nothing is changed on
 the server. Each source has its own settings, status, schedule and storage for downloaded originals, and adding,
 syncing or removing one leaves the others as they are. Folders of the same name in different sources are one album.
 
@@ -291,6 +292,21 @@ Open "Sources" in the admin interface and choose "Add a source":
   30 minutes: the source card asks for it ("Confirm with Nextcloud"). For a frame that other people use, a share link
   of just the folder you want to show is the better choice.
 
+- **Google Drive**: paste the link of a folder (`https://drive.google.com/drive/folders/…`). Its subfolders are albums.
+  There are two ways to let the frame read it:
+  - *Shared by link*: share the folder in Google Drive with "Anyone with the link" as viewer. Nothing else is needed,
+    but everyone who gets the link sees the photos. The frame reads the page Google shows for embedded folders. That
+    page is not a documented interface: if Google changes it, syncs fail with an error until openframe is adapted, and
+    the photos on the frame stay. A file that is replaced in Drive by a new version is not noticed; one that is
+    deleted and uploaded again is.
+  - *Private*: check "Keep the folder private" and choose the key file of a Google service account. To get one, create
+    a project in the [Google Cloud console](https://console.cloud.google.com/), switch on the Google Drive API in it,
+    create a service account under "IAM & Admin", and add a key of the type JSON to it. Then share the folder with the
+    email address of the service account as viewer. The account sees only what is shared with it. The frame must have
+    the right time, or Google refuses the key.
+
+  Photos that the device cannot decode, such as HEIC on an old frame, are loaded as Google's JPEG, 1920 pixels wide.
+
 For each source: whether subfolders are included (the first one is the album), how often the frame syncs (every 20
 minutes by default, at least 5), whether photos deleted on the server are removed, and the storage for its originals.
 "Sync now" starts a sync at once; the status shows the result or a readable error, for example when the owner
@@ -298,7 +314,7 @@ withdrew the share or changed its password. Photos of a source are hidden or sho
 they would come back with the next sync. "Remove" takes the source and its photos off the frame and revokes the app
 password of an account on the server.
 
-Where things are stored: the app password, the share link and the password of a share only in the app's private
+Where things are stored: the app password, the share link, the password of a share and the key of a service account only in the app's private
 storage (`sources.json`, never in an API answer or the log), the downloaded originals in the app's cache folder,
 next to the rendered sizes, with a budget per source (2,000 MB by default). When it is exceeded, the originals of that
 source unused for the longest time are removed and fetched again when a rendering needs them. A photo stays on the
@@ -326,7 +342,6 @@ storage are shared. These are prepared, not built, and each is a change of its o
 |---|---|
 | A plain WebDAV address (URL, user, password) | Nothing technical; the existing WebDAV code reads it |
 | Dropbox | It needs an app key of the project and an OAuth login with a way back to the frame |
-| Google Drive | Google reviews apps that read Drive, and an API key for public folders would be shared by all frames |
 | iCloud shared album | There is only an unofficial web interface, which can change without notice, and an album has no folders |
 
 An address with `http://` sends the access without encryption; the interface says so. With `https://` the frame

@@ -91,6 +91,76 @@ class PhotoLibrary(
     }
 
     /**
+     * Moves the files of the local photos with [ids] into the folder of [album] (`null`: the photo folder itself), which
+     * is created if needed. A path is what a photo is known by, so a moved photo has another ID; its own state (hidden,
+     * comment, section, rotation, quarantine) goes with it. As in [restore], the files are renamed and their entries put
+     * in one edit under the library's lock, so no scan sees a file without its entry. Unknown IDs are missing, a photo of
+     * a remote source and a file that cannot be renamed are failed, a photo that is in the album already is processed
+     * without a change. [BatchResult.processed] has the IDs asked for, not the new ones. 503 while the photo folder is
+     * unavailable.
+     */
+    fun moveToAlbum(
+        ids: Collection<String>,
+        album: String?,
+        clientId: String?,
+    ): BatchResult {
+        if (!local.available()) throw storageUnavailable()
+        val processed = ArrayList<String>()
+        val missing = ArrayList<String>()
+        val failed = ArrayList<String>()
+        val readOnly = HashSet<String>()
+        val changed = ArrayList<File>()
+        synchronized(this) {
+            val (dir, created) = albumFolder(album)
+            index.edit { edit ->
+                for (id in ids.distinct()) {
+                    val entry = edit.get(id)
+                    if (entry == null) {
+                        missing += id
+                        continue
+                    }
+                    if (entry.source != LocalPhotoSource.SOURCE_ID) {
+                        failed += id
+                        readOnly += id
+                        continue
+                    }
+                    val from = local.fileOf(entry)
+                    if (from.parentFile == dir) {
+                        processed += id
+                        continue
+                    }
+                    val to = uniqueFile(dir, entry.name)
+                    if (!from.isFile || !renameFile(from, to)) {
+                        failed += id
+                        continue
+                    }
+                    val path = to.relativeTo(local.root).invariantSeparatorsPath
+                    val version = edit.newVersion
+                    edit.remove(id)
+                    edit.put(
+                        entry.copy(
+                            id = PhotoEntry.idFor(LocalPhotoSource.SOURCE_ID, path),
+                            path = path,
+                            version = version,
+                            quarantinedVersion = if (entry.quarantined) version else null,
+                        ),
+                    )
+                    changed += from
+                    changed += to
+                    processed += id
+                }
+            }
+            // An album nothing could be moved to is not left behind; delete() leaves a folder that is not empty.
+            removeFolders(created)
+        }
+        if (changed.isNotEmpty()) {
+            notifier.notifyChanged(changed)
+            log.i(TAG, "Moved ${changed.size / 2} photos to ${album ?: "no album"} by ${clientId ?: "?"}")
+        }
+        return BatchResult(processed, missing, failed, readOnly)
+    }
+
+    /**
      * Moves the files of the photos with [ids] into the trash and removes them in one edit, with one report to the media
      * store (design decision 4 of `paired-device-guards`, on top of decision 8 of `library-performance`); the renderings
      * go through the index's notification. [clientId] is the deleting device, kept with each trash entry and logged.

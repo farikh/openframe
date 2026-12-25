@@ -22,6 +22,9 @@ import io.github.tycho991.openframe.core.auth.StoredClients
 import io.github.tycho991.openframe.core.auth.StoredSecret
 import io.github.tycho991.openframe.core.display.DisplayController
 import io.github.tycho991.openframe.core.display.StoredBrightnessSnapshot
+import io.github.tycho991.openframe.core.drive.DriveClients
+import io.github.tycho991.openframe.core.drive.DriveConnector
+import io.github.tycho991.openframe.core.drive.DriveKind
 import io.github.tycho991.openframe.core.health.Health
 import io.github.tycho991.openframe.core.health.RunEnd
 import io.github.tycho991.openframe.core.health.RunJournal
@@ -147,6 +150,8 @@ class FrameCore(
     private val nightScanInterval: Duration = Duration.ofMinutes(5),
     /** Where the Nextcloud sources get their connections from; the real ones unless a test hands in fakes. */
     nextcloudClients: NextcloudClients? = null,
+    /** Where the Google Drive sources get their folders from, as for [nextcloudClients]. */
+    driveClients: DriveClients? = null,
     /** Switching the display off and on; a device without it never switches the display (spec `display-schedule`). */
     displayPower: DisplayPower = DisplayPower.None,
     /** The network, which the frame asks to come back while the display is off; a device without it is always connected. */
@@ -268,6 +273,7 @@ class FrameCore(
     private val syncResults =
         SyncResultStore(JsonStore(File(dirs.state, "sources-status.json"), StoredSyncResults.serializer(), scope, log))
     private val nextcloudClients = nextcloudClients ?: OkHttpNextcloudClients(clock)
+    private val driveClients = driveClients ?: DriveClients(clock)
     private val migration: NextcloudMigration =
         NextcloudMigration(dirs.state, dirs.cache, sourceConfigs, syncResults, log) { old ->
             sources.revokeLater("The app password of version 0.1.0 for ${SourceConfigStore.hostOf(old.serverUrl)}") {
@@ -281,7 +287,7 @@ class FrameCore(
             scope,
             sourceConfigs,
             syncResults,
-            listOf(NextcloudAccountKind(this.nextcloudClients), NextcloudShareKind(this.nextcloudClients)),
+            listOf(NextcloudAccountKind(this.nextcloudClients), NextcloudShareKind(this.nextcloudClients), DriveKind(this.driveClients)),
             index,
             engine,
             File(dirs.cache, "sources"),
@@ -298,6 +304,9 @@ class FrameCore(
 
     /** Adding Nextcloud sources: the login flow for an account, the link of a share, and confirmation logins. */
     internal val nextcloud = NextcloudConnector(sources, this.nextcloudClients, clock, ::isPaired)
+
+    /** Adding Google Drive sources. */
+    internal val drive = DriveConnector(sources, this.driveClients)
 
     private fun isPaired(clientId: String) = clients.clients.value.any { it.id == clientId }
 
@@ -811,7 +820,7 @@ class FrameCore(
         router.libraryRoutes(library, settings, photos, transitions, platform, clock, health::safe) { if (!health.safe) scanForClient() }
         router.trashRoutes(library, photos, clock, health::safe)
         router.placeRoutes(places, settings, platform)
-        router.sourcesRoutes(sources, nextcloud, health::safe)
+        router.sourcesRoutes(sources, nextcloud, drive, health::safe)
         router.healthRoutes(::leaveSafeMode)
         router.displayRoutes(display)
         router.slideshowRoutes(slideshow, photos, health::safe)

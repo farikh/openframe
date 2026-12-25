@@ -50,6 +50,30 @@ sealed interface Connection {
     ) : Connection {
         override fun toString() = "Share(server=$serverUrl)"
     }
+
+    /** A Google Drive folder shared with everyone who has its link: the ID of the folder is a capability like a token. */
+    @Serializable
+    @SerialName("drive-link")
+    data class DriveLinkShare(
+        override val serverUrl: String,
+        val folderId: String,
+        val resourceKey: String = "",
+    ) : Connection {
+        override fun toString() = "DriveLinkShare(server=$serverUrl)"
+    }
+
+    /** A Google Drive folder shared with a service account, and the private key of that account. */
+    @Serializable
+    @SerialName("drive-account")
+    data class DriveAccount(
+        override val serverUrl: String,
+        val folderId: String,
+        val resourceKey: String = "",
+        val email: String,
+        val privateKey: String,
+    ) : Connection {
+        override fun toString() = "DriveAccount(server=$serverUrl, user=$email)"
+    }
 }
 
 /**
