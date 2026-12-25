@@ -1,6 +1,8 @@
 package io.github.tycho991.openframe.core.api
 
 import io.github.tycho991.openframe.core.ValidationException
+import io.github.tycho991.openframe.core.drive.DriveConnector
+import io.github.tycho991.openframe.core.drive.DriveKind
 import io.github.tycho991.openframe.core.http.HttpException
 import io.github.tycho991.openframe.core.http.HttpResponse
 import io.github.tycho991.openframe.core.http.Router
@@ -59,7 +61,10 @@ data class SourceListDto(
 data class ShareRequestDto(
     val kind: String,
     val link: String,
+    /** Only for a Nextcloud share. */
     val password: String? = null,
+    /** Only for a Google Drive folder that is not shared by link: the JSON key file of a service account. */
+    val serviceAccountKey: String? = null,
     val name: String? = null,
 )
 
@@ -96,11 +101,12 @@ data class SyncRequestDto(
 /**
  * `/api/v1/sources`: the remote sources with settings and status, adding a share, the login flow for an account, and
  * per source changes, a sync on request and removal. All of it needs a token. No response carries a password, an app
- * password or a share token: [SourceDto] takes only the server and the login name from the connection.
+ * password, a share token or a private key: [SourceDto] takes only the server and the login name from the connection.
  */
 fun Router.sourcesRoutes(
     sources: SourceRegistry,
     nextcloud: NextcloudConnector,
+    drive: DriveConnector,
     /** Safe mode: a sync on request answers 503 `safe_mode`. */
     safeMode: () -> Boolean = { false },
 ) {
@@ -111,7 +117,12 @@ fun Router.sourcesRoutes(
             id = config.id,
             kind = config.kind,
             serverUrl = config.connection.serverUrl,
-            user = (config.connection as? Connection.Account)?.loginName,
+            user =
+                when (val connection = config.connection) {
+                    is Connection.Account -> connection.loginName
+                    is Connection.DriveAccount -> connection.email
+                    is Connection.Share, is Connection.DriveLinkShare -> null
+                },
             settings =
                 SourceSettingsDto(
                     config.name,
@@ -152,10 +163,22 @@ fun Router.sourcesRoutes(
 
     post("/api/v1/sources") { req ->
         val body = req.bodyAs(ShareRequestDto.serializer())
-        if (body.kind != NextcloudShareKind.ID) {
-            throw ValidationException(mapOf("kind" to "Only ${NextcloudShareKind.ID}; an account is added with the login flow"))
-        }
-        HttpResponse.json(SourceDto.serializer(), dto(nextcloud.addShare(body.link, body.password, body.name)), 201)
+        val added =
+            when (body.kind) {
+                NextcloudShareKind.ID -> {
+                    nextcloud.addShare(body.link, body.password, body.name)
+                }
+
+                DriveKind.ID -> {
+                    drive.add(body.link, body.serviceAccountKey, body.name)
+                }
+
+                else -> {
+                    val kinds = "${NextcloudShareKind.ID} or ${DriveKind.ID}"
+                    throw ValidationException(mapOf("kind" to "Only $kinds; an account is added with the login flow"))
+                }
+            }
+        HttpResponse.json(SourceDto.serializer(), dto(added), 201)
     }
 
     post("/api/v1/sources/login") { req ->

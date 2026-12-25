@@ -101,6 +101,8 @@ data class UploadResultDto(
 data class BatchRequestDto(
     val action: String,
     val ids: List<String>,
+    /** Only for `move`: the album to move to, empty for no album. */
+    val album: String? = null,
 )
 
 @Serializable
@@ -324,15 +326,14 @@ fun Router.libraryRoutes(
     post("/api/v1/photos:batch") { req ->
         val body = req.bodyAs(BatchRequestDto.serializer())
         if (body.ids.isEmpty() || body.ids.size > 10_000) throw HttpException.badRequest("1 to 10000 IDs")
-        if (body.action !in BATCH_ACTIONS) throw HttpException.badRequest("action is hide, show or delete")
+        if (body.action !in BATCH_ACTIONS) throw HttpException.badRequest("action is hide, show, move or delete")
+        if ((body.action == "move") != (body.album != null)) throw HttpException.badRequest("move, and only move, needs an album")
         // One change of the library for the whole batch; every ID ends in exactly one list (spec "Batch changes").
         val result =
-            if (body.action ==
-                "delete"
-            ) {
-                library.deleteAll(body.ids, req.clientId)
-            } else {
-                library.setHiddenAll(body.ids, body.action == "hide")
+            when (body.action) {
+                "delete" -> library.deleteAll(body.ids, req.clientId)
+                "move" -> library.moveToAlbum(body.ids, PhotoLibrary.sanitizeAlbum(body.album.orEmpty()), req.clientId)
+                else -> library.setHiddenAll(body.ids, body.action == "hide")
             }
         HttpResponse.json(BatchResultDto.serializer(), BatchResultDto(result.processed.size, result.missing, result.failed))
     }
@@ -466,7 +467,7 @@ fun Router.libraryRoutes(
     }
 }
 
-private val BATCH_ACTIONS = setOf("hide", "show", "delete")
+private val BATCH_ACTIONS = setOf("hide", "show", "move", "delete")
 
 /**
  * The change of a `PhotoPatch`: `hidden`, `comment`, `crop`, `rotation` and `quarantined` are all optional, at least one

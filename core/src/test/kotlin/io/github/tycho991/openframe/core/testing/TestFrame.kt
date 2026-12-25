@@ -2,6 +2,7 @@ package io.github.tycho991.openframe.core.testing
 
 import io.github.tycho991.openframe.core.FrameCore
 import io.github.tycho991.openframe.core.FrameDirs
+import io.github.tycho991.openframe.core.drive.DriveClients
 import io.github.tycho991.openframe.core.health.Health
 import io.github.tycho991.openframe.core.health.RunJournal
 import io.github.tycho991.openframe.core.nextcloud.NextcloudClients
@@ -29,6 +30,7 @@ class TestFrame(
     /** While the display is off; as often as with it on unless a test of the cadence says otherwise. */
     nightScanInterval: Duration = scanInterval,
     nextcloudClients: NextcloudClients? = null,
+    driveClients: DriveClients? = null,
     clock: Clock = Clock.System,
     displayPower: DisplayPower = DisplayPower.None,
     networkLink: NetworkLink = NetworkLink.None,
@@ -67,6 +69,7 @@ class TestFrame(
             scanInterval = scanInterval,
             nightScanInterval = nightScanInterval,
             nextcloudClients = nextcloudClients,
+            driveClients = driveClients,
             displayPower = displayPower,
             networkLink = networkLink,
             screenBrightness = screenBrightness,

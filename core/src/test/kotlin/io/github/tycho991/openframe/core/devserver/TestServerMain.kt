@@ -4,6 +4,8 @@ import fi.iki.elonen.NanoHTTPD
 import io.github.tycho991.openframe.core.FrameCore
 import io.github.tycho991.openframe.core.FrameDirs
 import io.github.tycho991.openframe.core.display.BrightnessScale
+import io.github.tycho991.openframe.core.drive.DriveClients
+import io.github.tycho991.openframe.core.drive.FakeGoogle
 import io.github.tycho991.openframe.core.health.Health
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.nextcloud.FakeClients
@@ -55,6 +57,7 @@ object TestServerMain {
 
     /** The Nextcloud the frame talks to, with its shares: in memory, steered through the control port. */
     private var nextcloud = FakeClients()
+    private var google = FakeGoogle()
 
     /** The display, with device administration active; steered through the control port. */
     private var displayPower = FakeDisplayPower()
@@ -252,6 +255,7 @@ object TestServerMain {
             }
         val dirs = FrameDirs(File(dataDir, "state"), File(dataDir, "cache"), File(dataDir, "photos"), File(dataDir, "update"))
         nextcloud = FakeClients(login = FakeLoginFlow("http://127.0.0.1:$port"))
+        google = FakeGoogle()
         displayPower = FakeDisplayPower()
         screenBrightness = FakeScreenBrightness()
         core =
@@ -265,6 +269,7 @@ object TestServerMain {
                 port = port,
                 scanInterval = Duration.ofSeconds(2),
                 nextcloudClients = nextcloud,
+                driveClients = DriveClients(client = google.client()),
                 displayPower = displayPower,
                 screenBrightness = screenBrightness,
                 bindLoopback = true,
@@ -451,6 +456,20 @@ object TestServerMain {
                                 login.approve(q["user"] ?: login.userId)
                                 ok("approved")
                             }
+                        }
+
+                        // A public folder in Google Drive, or a folder or file in one:
+                        // `/drive/folder?id=…&name=…&parent=…` and `/drive/file?id=…&name=…&parent=…&fixture=landscape.jpg`.
+                        "/drive/folder" -> {
+                            google.folder(q.getValue("id"), q.getValue("name"), q["parent"])
+                            if (q["parent"] == null) google.public += q.getValue("id")
+                            ok("added")
+                        }
+
+                        "/drive/file" -> {
+                            val content = Fixtures.file(q.getValue("fixture")).readBytes()
+                            google.file(q.getValue("id"), q.getValue("parent"), q.getValue("name"), content)
+                            ok("added")
                         }
 
                         // A share on the server: `/nextcloud/share?token=AbC123&password=pw`, `file=1` for the share of a single file,

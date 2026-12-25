@@ -27,6 +27,7 @@
   const kindKeys = {
     "nextcloud-account": "sources.kind.nextcloud-account",
     "nextcloud-share": "sources.kind.nextcloud-share",
+    "google-drive": "sources.kind.google-drive",
   } as const satisfies Record<SourceKind, string>;
 
   // The form and the settings it started from; a change that is not saved yet is a draft, which the next poll does not
@@ -256,7 +257,7 @@
       </label>
       <div class="field">
         <label for="{prefix}-folder">
-          {source.kind === "nextcloud-share" ? t("sources.folderShare") : t("sources.folder")}
+          {source.kind === "nextcloud-account" ? t("sources.folder") : t("sources.folderShare")}
         </label>
         <input
           id="{prefix}-folder"
@@ -267,7 +268,7 @@
           aria-invalid={!!errors["folder"]}
         />
         <span class="hint">
-          {source.kind === "nextcloud-share" ? t("sources.folderHintShare") : t("sources.folderHint")}
+          {source.kind === "nextcloud-account" ? t("sources.folderHint") : t("sources.folderHintShare")}
         </span>
         {#if fieldError("folder")}<span class="error" role="alert">{fieldError("folder")}</span>{/if}
         {#if widen?.fields.includes("folder")}{@render widenNote()}{/if}

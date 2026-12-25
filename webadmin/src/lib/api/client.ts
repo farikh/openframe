@@ -195,6 +195,9 @@ export function createApi(options: ApiOptions) {
     deletePhoto: (id: string) => call<void>("DELETE", `/photos/${id}`),
     batch: (action: "hide" | "show" | "delete", ids: string[]) =>
       call<BatchResult>("POST", "/photos:batch", { action, ids }),
+    /** Moves local photos to [album], empty for no album; they get other IDs. */
+    movePhotos: (ids: string[], album: string) =>
+      call<BatchResult>("POST", "/photos:batch", { action: "move", ids, album }),
     skippedFiles: () => call<S["SkippedFileList"]>("GET", "/skipped-files").then((r) => r.items),
     /** The local photos deleted within the last 7 days, newest first. */
     trash: () => call<S["TrashList"]>("GET", "/trash"),
@@ -209,6 +212,8 @@ export function createApi(options: ApiOptions) {
       call<S["SourceList"]>("GET", "/sources", undefined, true, signal).then((r) => r.sources),
     addShare: (share: Omit<ShareRequest, "kind">) =>
       call<Source>("POST", "/sources", { kind: "nextcloud-share", ...share } satisfies ShareRequest),
+    addDriveFolder: (folder: Omit<ShareRequest, "kind" | "password">) =>
+      call<Source>("POST", "/sources", { kind: "google-drive", ...folder } satisfies ShareRequest),
     patchSource: (id: string, patch: SourceSettingsPatch) =>
       call<Source>("PATCH", `/sources/${encodeURIComponent(id)}`, patch),
     removeSource: (id: string) => call<void>("DELETE", `/sources/${encodeURIComponent(id)}`),

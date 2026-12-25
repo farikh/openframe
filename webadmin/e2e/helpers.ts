@@ -123,6 +123,15 @@ export const nextcloudShare = (
       `&name=${encodeURIComponent(name)}`,
   );
 
+/** A folder in the fake Google Drive; without [parent] it is shared with everyone who has the link. */
+export const driveFolder = (id: string, name: string, parent = "") =>
+  control(`/drive/folder?id=${id}&name=${encodeURIComponent(name)}` + (parent ? `&parent=${parent}` : ""));
+
+export const driveFile = (fixture: string, id: string, name: string, parent: string) =>
+  control(
+    `/drive/file?fixture=${encodeURIComponent(fixture)}&id=${id}&name=${encodeURIComponent(name)}&parent=${parent}`,
+  );
+
 /** A file in the folder of the account on the fake server, or of the share with the token `share`. */
 export const nextcloudPut = (fixture: string, to: string, { etag = "etag-" + to, share = "" } = {}) =>
   control(

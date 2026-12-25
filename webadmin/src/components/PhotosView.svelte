@@ -31,6 +31,7 @@
   import { poll, Sequence } from "../lib/poll";
   import { ViewErrors } from "../lib/viewErrors.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import MoveDialog from "./MoveDialog.svelte";
   import Icon from "./Icon.svelte";
   import PhotoDetail from "./PhotoDetail.svelte";
   import SkippedFiles from "./SkippedFiles.svelte";
@@ -494,6 +495,20 @@
     });
   }
 
+  /** The selected photos wait for the album they move to. */
+  let moving = $state(false);
+
+  function move(album: string) {
+    moving = false;
+    const ids = [...selected.keys()];
+    void guard(async () => {
+      const result = await api.movePhotos(ids, album);
+      endSelection();
+      await reloadLibrary();
+      if (result.failed.length > 0) showError(t("photos.batchFailed", { count: result.failed.length }), null);
+    });
+  }
+
   function askDelete(ids: string[], one: boolean) {
     confirm = {
       message:
@@ -726,6 +741,7 @@
       <button type="button" onclick={() => batch("hide")}>{t("photos.hide")}</button>
       <button type="button" onclick={() => batch("show")}>{t("photos.show")}</button>
       {#if canDelete}
+        <button type="button" onclick={() => (moving = true)}>{t("photos.moveTo")}</button>
         <button type="button" class="danger" onclick={() => askDelete([...selected.keys()], false)}>
           {t("common.delete")}
         </button>
@@ -747,6 +763,10 @@
     onsavecomment={saveComment}
     onretry={retry}
   />
+{/if}
+
+{#if moving && albumList}
+  <MoveDialog albums={albumList.albums} onmove={move} oncancel={() => (moving = false)} />
 {/if}
 
 {#if confirm}

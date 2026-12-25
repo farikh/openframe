@@ -36,6 +36,21 @@ export function isShareLink(link: string): boolean {
   return segments.length >= 2 && segments.at(-2) === "s" && /^[A-Za-z0-9]+$/.test(segments.at(-1) ?? "");
 }
 
+/** Whether [link] looks like the link of a Google Drive folder, the same rule as the frame's. */
+export function isDriveLink(link: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(link.trim());
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.hostname !== "drive.google.com") return false;
+  const segments = url.pathname.split("/");
+  const at = segments.indexOf("folders");
+  const id = at >= 0 ? segments[at + 1] : url.searchParams.get("id");
+  return /^[-\w]{10,128}$/.test(id ?? "");
+}
+
 /** A time from the API for the interface language. */
 export function formatTime(iso: string | null, lang: string): string {
   if (!iso) return "";
