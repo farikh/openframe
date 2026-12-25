@@ -434,8 +434,8 @@ Read this before you install it.
   uploads, the frame tries that source again at most once a day, also after a restart, so that it does not keep
   failing logins on the server. Logging in again, changing the source or "Sync now" try at once. An app password
   that a new login replaces is revoked on the server.
-- **Stored credentials.** App passwords, share links and share passwords of Nextcloud sources are stored
-  unencrypted in the app's private storage. They never appear in an API answer or in the log, but anyone who can
+- **Stored credentials.** App passwords, share links and share passwords of Nextcloud sources, and the folder links and
+  service account keys of Google Drive sources, are stored unencrypted in the app's private storage. They never appear in an API answer or in the log, but anyone who can
   read the app's data (root, or `run-as` on a debug build) can read them.
 - **Image decoding.** Android's native image decoders parse every photo the frame shows. On Android 5 and 6 with a
   security patch level before 2016-09-01 these decoders have known flaws (for example CVE-2016-3862), so a crafted
@@ -446,7 +446,7 @@ Read this before you install it.
 ## Privacy
 
 openframe has no telemetry and no account of its own. The frame connects only to the sources you configure (your
-Nextcloud server) and, for updates, to GitHub (see "Updates"; switch `autoUpdateCheck` off to stop it, "local only"
+Nextcloud server, or Google if you add a Google Drive folder) and, for updates, to GitHub (see "Updates"; switch `autoUpdateCheck` off to stop it, "local only"
 does not); place names and the place search are looked up offline in data shipped with the app, and the sun times
 for dimming are computed on the frame from its place, which it stores only in its own settings. The web UI loads
 nothing from outside the frame.
